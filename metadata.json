@@ -1,0 +1,10 @@
+{
+  "name": "Remix: Remix: Remix: 海昏侯·AI文博解谜游戏",
+  "description": "扮演大汉密使潜入西汉，在AI时空管理者的协同下，探索海昏侯刘贺墓九大国宝的真相，筛选历史碎片，呈交属于你的终审密信。",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
