@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Level } from '../types';
 import { Check, AlertTriangle, Play, HelpCircle, ArrowUp, ArrowDown, Sparkles, Flame, Volume2, Award, BookOpen, Scaling, ShieldAlert, GripVertical } from 'lucide-react';
 import { QAvatar } from './QAvatar';
+import { playVoiceGlobal } from '../utils/voice';
 
 interface MiniGameProps {
   level: Level;
@@ -12,9 +13,10 @@ export default function MiniGame({ level, onComplete }: MiniGameProps) {
   const [completeTriggered, setCompleteTriggered] = useState(false);
   const [userFeedback, setUserFeedback] = useState<{ success: boolean; text: string } | null>(null);
 
-  // General puzzle feedback handler with sound chime triggers
+  // General puzzle feedback handler with sound chime triggers and AI Voice
   const setFeedback = (success: boolean, text: string, duration = 3000) => {
     setUserFeedback({ success, text });
+    playVoiceGlobal(text, true);
     if (success) {
       playSuccessChime();
       setTimeout(() => {

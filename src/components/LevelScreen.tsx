@@ -75,31 +75,61 @@ export default function LevelScreen({
           .replace(/of/gi, '的')
           .trim();
 
-        const utterance = new SpeechSynthesisUtterance(cleanedText);
-        utterance.lang = 'zh-CN';
-        utterance.rate = 0.95; // Steady, historical solemn speed
-        utterance.pitch = 0.95; // natural deep tone
-        
-        const voices = window.speechSynthesis.getVoices();
-        const zhVoice = voices.find(v => v.lang.includes('zh-CN') || v.lang.includes('zh'));
-        if (zhVoice) {
-          utterance.voice = zhVoice;
-        }
+        // Android TTS limit & Queue fix: split by punctuation and play SEQUENTIALLY
+        const chunks = cleanedText.match(/[^。！？；!?;\n]+[。！？；!?;\n]?/g) || [cleanedText];
+        const validChunks = chunks.map(c => c.trim()).filter(c => c.length > 0);
 
-        utterance.onend = () => {
-          setCurrentlySpeakingText(null);
-        };
-        utterance.onerror = () => {
-          setCurrentlySpeakingText(null);
-        };
+        if (validChunks.length === 0) return;
+
+        const voices = window.speechSynthesis.getVoices();
+        const zhVoice = voices.find(v => v.lang === 'zh-CN' || v.lang.includes('zh'));
 
         setCurrentlySpeakingText(text);
-        window.speechSynthesis.speak(utterance);
+
+        let currentChunkIndex = 0;
+
+        const playNextChunk = () => {
+          if (currentChunkIndex >= validChunks.length) {
+            setCurrentlySpeakingText(null);
+            return;
+          }
+
+          const chunk = validChunks[currentChunkIndex];
+          const utterance = new SpeechSynthesisUtterance(chunk);
+          utterance.lang = 'zh-CN';
+          utterance.rate = 0.95;
+          utterance.pitch = 0.95;
+
+          if (zhVoice) {
+            utterance.voice = zhVoice;
+          }
+
+          utterance.onend = () => {
+            currentChunkIndex++;
+            playNextChunk();
+          };
+
+          utterance.onerror = (e) => {
+            console.warn("Speech chunk error", e);
+            currentChunkIndex++;
+            playNextChunk(); // Skip broken chunk and continue
+          };
+
+          // Protect utterance from aggressive Android garbage collection by attaching to window
+          (window as any).__utterance = utterance;
+
+          window.speechSynthesis.speak(utterance);
+        };
+
+        playNextChunk();
       }
     } catch (e) {
       console.warn("Speech synthesis error", e);
     }
   };
+
+
+
 
   const stopVoice = () => {
     try {
@@ -330,15 +360,18 @@ export default function LevelScreen({
   const lvl5QAs = [
     {
       q: "海昏侯墓的编钟有什么僭越之处？",
-      a: "海昏侯墓出土了两套青铜编钟，共14件。其悬挂的钟架长达三堵（轩悬），属于诸侯王以上级别。而刘贺的法定身份只是‘列侯’，列侯理应只能悬挂左右二堵（判悬）。这是在音乐礼仪制度上的彻底僭越。"
+      a: "🚫 礼制僭越。列侯仅可悬挂二堵，海昏侯墓悬挂了三堵，属王级规制。",
+      voice: "海昏侯墓出土了两套青铜编钟，共14件。其悬挂的钟架长达三堵，属于诸侯王以上级别。而刘贺的法定身份只是‘列侯’，列侯理应只能悬挂左右二堵。这是在音乐礼仪制度上的彻底僭越。"
     },
     {
       q: "宣帝安插了诸多密探，为何不就此弹劾刘贺？",
-      a: "因为乐悬陈列属于内宅深闺之雅好，且礼乐活动并非招兵买马的军事谋反，并不直接威胁王权。朝廷和宣帝可能认为这只是刘贺玩物丧志、精神寄托的一种表现，或者是刘贺一贯的荒诞，不值得以此借口引起天下人对汉室迫害功臣遗属的口实。"
+      a: "👁️ 并非军机。雅乐不构成谋反实质，宣帝或许视其为玩物丧志。",
+      voice: "因为乐悬陈列属于内宅深闺之雅好，且礼乐活动并非招兵买马的军事谋反，并不直接威胁王权。朝廷可能认为这只是刘贺玩物丧志、精神寄托的一种表现，不值得以此借口迫害功臣遗属。"
     },
     {
       q: "编钟背后的音乐造诣如何？",
-      a: "刘贺不仅在墓中陪葬了这套宏伟的诸侯王级编钟，还出土了数套不合列侯制式的漆瑟、大型编磬。出土编钟至今仍音律完美，表明其为专业实用级别的乐器，佐证了刘贺拥有极高的古雅音乐造诣与艺术修养，非一介俗瘿荒诞之辈。"
+      a: "🎵 极高修养。陪葬乐器保存完好音律精准，刘贺绝非俗瘿荒诞之辈。",
+      voice: "刘贺不仅在墓中陪葬了这套诸侯王级编钟，还出土了数套漆瑟、大型编磬。出土编钟至今仍音律完美，佐证了刘贺拥有极高的古雅音乐造诣与艺术修养，非一介俗瘿荒诞之辈。"
     }
   ];
 
@@ -386,19 +419,23 @@ export default function LevelScreen({
   const lvl7QAs = [
     {
       q: "汉武帝为什么要铸造马蹄金和麟趾金？",
-      a: "据《汉书·武帝纪》记载，太始二年武帝“更黄金为麟趾褭蹏，以协瑞焉”——因获得天马（大宛汗血宝马）和麒麟（或为长颈鹿），认为是大瑞之兆，故改革金币形制赏赐诸侯。这本质上是帝王展示权威和恩宠的手段。"
+      a: "🌟 协瑞兆吉。武帝得天马与麒麟，故改金币形制赏赐诸侯以示恩宠。",
+      voice: "据《汉书》记载，太始二年武帝“更黄金为麟趾褭蹏，以协瑞焉”——因获得天马和麒麟，认为是大瑞之兆，故改革金币形制赏赐诸侯。这本质上是帝王展示权威和恩宠的手段。"
     },
     {
       q: "海昏侯的马蹄金数量是否正常？",
-      a: "太常寺赏赐记录显示，昌邑哀王刘髆作为武帝之子，在太始二年获得马蹄金和麟趾金的赏赐数量确实较多。刘贺继承后，这批金器成为家族遗产的一部分。数量本身不异常——异常的是他如此完整地保留了下来。"
+      a: "💼 数量正常。此乃第一代昌邑王受武帝赏赐之物，异常的是被完好保留至今。",
+      voice: "赏赐记录显示，昌邑哀王刘髆作为武帝之子，获得赏赐较多。刘贺继承后，这批金器成为家族遗产。数量本身不异常——异常的是他如此完整地保留了下来。"
     },
     {
       q: "保留祖传金器有什么政治含义吗？",
-      a: "这是一个双面证据：一方面，保留皇帝赏赐是臣子本分；另一方面，如此精心保管并且精心用丝织金囊存放，说明刘贺在幽暗失意中，对昔日昌邑家族的皇族荣耀具有极强的执拗留恋。"
+      a: "👑 执拗留恋。虽是臣子本分，但也暴露出对昔日皇族荣耀的极度不舍。",
+      voice: "这是一个双面证据：一方面，保留皇帝赏赐是臣子本分；另一方面，如此精心保管并且精心用丝织金囊存放，说明刘贺在幽暗失意中，对昔日昌邑家族的皇族荣耀具有极强的执拗留恋。"
     },
     {
       q: "刘贺对自己的列侯身份满意吗？",
-      a: "综合多方信息来看，刘贺对自己从皇帝到列侯的降级显然不甘心。但他采取的态度似乎是“隐居避世”而非“积极反抗”。他在海昏十年间，没有与任何朝廷大臣建立联系，也没有与外藩往来——更像是在自我保护。"
+      a: "🛡️ 隐居避世。显然不甘心，但毫无政治动作，处于极度的自我保护中。",
+      voice: "综合多方信息来看，刘贺对自己从皇帝到列侯的降级显然不甘心。但他采取的态度似乎是“隐居避世”而非“积极反抗”。他在海昏十年间，没有与朝臣或外藩往来——更像是在自我保护。"
     }
   ];
 
@@ -445,19 +482,23 @@ export default function LevelScreen({
   const lvl6QAs = [
     {
       q: "汉代列侯的正常收入是多少？",
-      a: "大司农档案：海昏侯食邑四千户，年收入正常约为20万钱（折合黄金约50金）。按此计算，十年总收入约500金。而刘贺随葬出土多达385金，每块足重一斤（约250克），如此巨额财富，远胜其合法岁入累积上限。"
+      a: "💰 远超上限。海昏侯十年合法收入约500金，出土却多达385斤（约1000斤黄金量）。",
+      voice: "大司农档案：海昏侯年收入正常约为50金。十年总收入约500金。而刘贺随葬出土多达385金，每块足重一斤，如此巨额财富，远胜其合法岁入累积上限。"
     },
     {
       q: "这些金饼的来源是什么？",
-      a: "金饼墨书研究表明：部分标注有“昌邑”字样，代表继承自生父刘髆的第一代昌邑国遗产；另有部分金饼印刻着多位属吏、功臣的名字，极可能是旧部及郡县属下的忠心私奉。另外，刘贺昔日登基为帝、在位27天内，甚至之前为王时的中央厚重赏赐，也是重要底积。"
+      a: "📜 三重来源：昌邑国遗产、旧部私奉、以及昔日为帝为王时的赏赐。",
+      voice: "金饼墨书表明：部分是继承自生父的第一代昌邑国遗产；部分是旧部的忠心私奉；还有昔日登基为帝、在位27天内甚至之前为王时的中央厚重赏赐。"
     },
     {
       q: "囤积这么多黄金违法吗？",
-      a: "《大汉律令》并未设限列侯持金总额。囤积大量私人黄金并不直接构成死罪，但如果数目离奇惊现，往往是大逆谋反的最直接资金辅证。汉宣帝在其晚年始终未对金饼资产展开调查收抄，也显示了宣帝对这笔被剥夺宗庙权后无法进献而滞留积压的老账心知肚明，在等待更有力的不轨端倪。"
+      a: "⚖️ 汉律未限，但极其敏感。数额离奇往往是大逆谋反的最直接资金辅证。",
+      voice: "《大汉律令》并未设限列侯持金总额。但数额离奇往往是谋反资金辅证。宣帝始终未对金饼资产展开调查，也显示了宣帝对这笔被剥夺宗庙权后无法进献而滞留积压的老账心知肚明。"
     },
     {
       q: "其他列侯有多少黄金？",
-      a: "汉墓发掘对比数据清晰：寻常列侯葬身之所，金饼数量一般仅在20至80块之间。刘贺的385块在汉代列侯大墓中是绝无仅有的冠军！是第二名大墓存储额的数倍以上。这说明其中暗藏了数代封国财富的聚合，而非单一豫章食邑的所得。"
+      a: "👑 绝无仅有。寻常列侯仅20至80块，385块暗示了数代封国财富的聚合。",
+      voice: "汉墓发掘对比数据清晰：寻常列侯葬身之所，金饼数量一般仅在20至80块之间。刘贺的385块在汉代列侯大墓中是绝无仅有的冠军！这说明其中暗藏了数代封国财富的聚合。"
     }
   ];
 
@@ -535,6 +576,46 @@ export default function LevelScreen({
   const [lvl4Placements, setLvl4Placements] = useState<string[]>([]);
   const [lvl4FireSlider, setLvl4FireSlider] = useState<number>(50);
   const [lvl4Feedback, setLvl4Feedback] = useState<{success: boolean; text: string} | null>(null);
+  useEffect(() => {
+    // Determine the current step based on levelIndex
+    const currentStep =
+      levelIndex === 0 ? lvl1Step :
+      levelIndex === 1 ? lvl2Step :
+      levelIndex === 2 ? lvl3Step :
+      levelIndex === 3 ? lvl4Step :
+      levelIndex === 4 ? lvl5Step :
+      levelIndex === 5 ? lvl6Step :
+      levelIndex === 6 ? lvl7Step :
+      levelIndex === 7 ? 1 :
+      levelIndex === 8 ? 1 : 1;
+
+    // Step 1: Intros
+    if (currentStep === 1) {
+      if (levelIndex === 0) playVoice('大汉列侯的随身私章，竟是大违汉制律例的“玉质螭钮”，这意味着他生前有着远胜列侯的无上身份。让我们从主棺椁内，先寻找他最为核心的随身信物——刘贺螭纽玉印。去相对应的展区扫描对核。');
+      if (levelIndex === 1) playVoice('密使，海昏侯的背景需要好好调查一番。已知他在成为皇帝前，来自昌邑王国。在这个展区有三件青铜器，一眼就能看出它们来自昌邑国——因为它们身上刻着同一个标记。去找找看。');
+      if (levelIndex === 2) playVoice('接下来我们或许可以从海昏侯的日常生活中找找线索。去找出一件他的生活用品——是一盏精美的摆件，既能照明，又暗藏巧思。');
+      if (levelIndex === 3) playVoice('在海昏侯国庞大的食礼文化中，存在一个横跨两千年的双层谜题。看，展区中央这尊巨大的青铜蒸煮器，它不仅结构精巧，上层为甑（蒸笼），下层为釜（煮锅），更有精密高超的无缝套插。有学者断言它可作低温蒸馏，是中国极早的高度酒精蒸馏锅；亦有考论指其为道家炼药、寻求金丹长生的九转器。现在，请抬起你的时空观测镜，对它进行高维扫描，揭示重组起居底蕴的第一个证据词案！');
+      if (levelIndex === 4) playVoice('接下来，我们需要前往海昏侯最庞大的“礼乐圣地”——钟磬乐悬展区（9号位）。在那震耳欲聋、余音绕梁的乐器中，是否也掩盖着不为人知的叹息呢？密使，去找寻那套恢宏排架上的青铜编钟吧。');
+      if (levelIndex === 5) playVoice('钟声已静，但谜题未解。我看到前面是一片金灿灿的光芒，闪耀得令人睁不开眼。请密使移步前往2楼1号展台——黄金之谜展区。那一堆堆累千斤的“酎金大谜”正深藏其中。走近这片财富，感受历史带来的最后震撼吧。');
+      if (levelIndex === 6) playVoice('金圆如饼记录着酎金制度的夺回。而在这些真金堆中，还有更令未央大殿感到心头猛颤的圣物——带有麒麟与天马神瑞的御制马蹄金和麟趾金。请密使移步前往2楼金色海昏展区2号展位黄金展柜。在这片金色光辉前，倾听那神异金币背后的政治绝响。');
+      if (levelIndex === 7) playVoice('金器固然华美，但要真正了解一个人的思想，还要看他平时的信仰。密使，去寻找一面屏风和一面镜子，上面画着一个人——那可能是汉代最早的圣人画像。');
+      if (levelIndex === 8) playVoice('我们终于来到了最后的谜题。这是两千年来最震动学术界的一项发现。去寻找那些静静躺在展柜里的竹简，它们被称为《齐论》。');
+    }
+
+    // Step 2: Scanning Action
+    if (currentStep === 2) {
+      playVoice('开启时空扫描仪，对准物证特征进行提取录入。');
+    }
+
+    // Step 4 & 5: Story A & Story B Conclusions
+    if (currentStep === 4 && level.storyA) {
+      playVoice(level.storyA);
+    }
+    if (currentStep === 5 && level.storyB) {
+      playVoice(level.storyB);
+    }
+
+  }, [levelIndex, level, lvl1Step, lvl2Step, lvl3Step, lvl4Step, lvl5Step, lvl6Step, lvl7Step]);
 
   // Level 4 scroll to bottom on state updates
   useEffect(() => {
@@ -759,34 +840,41 @@ export default function LevelScreen({
   const lvl3QAs = [
     {
       q: "这样的釭灯在当时是什么级别的配置？",
-      a: "少府器物档案显示，青铜雁鱼釭灯属于高级贵族用器。同类器物在中山靖王刘胜墓、满城汉墓中也有出土——都是诸侯王级别。作为列侯拥有此物，在形制上确有超规之嫌。"
+      a: "👑 诸侯王级专属。雁鱼釭灯同类仅见于中山靖王等王墓，列侯使用属严重僭越。",
+      voice: "少府器物档案显示，青铜雁鱼釭灯属于高级贵族用器。同类器物在中山靖王刘胜墓、满城汉墓中也有出土——都是诸侯王级别。作为列侯拥有此物，在形制上确有超规之嫌。"
     },
     {
       q: "海昏侯府还有多少类似的生活用品？",
-      a: "根据墓葬出土器物清单，海昏侯墓共出土青铜器3000余件、漆器2000余件。这个数量远超一般列侯墓葬，接近诸侯王级别——但这批器物中有相当一部分是昌邑王府旧物，并非在海昏侯任上添置。"
+      a: "📦 数量惊人。出土青铜器3000余件，漆器2000余件，远超一般列侯。",
+      voice: "根据墓葬出土器物清单，海昏侯墓共出土青铜器3000余件、漆器2000余件。这个数量远超一般列侯墓葬，接近诸侯王级别——但这批器物中有相当一部分是昌邑王府旧物，并非在海昏侯任上添置。"
     },
     {
       q: "这些器物是刘贺自己购置还是继承所得？",
-      a: "铭文分析显示，带有“昌邑食官”“昌邑九年”“昌邑十一年”等铭文的器物占相当比例，说明大批器物是从昌邑带来的旧物。海昏侯本人可能只是保留而非新增。"
+      a: "📜 昌邑旧物。大量铭文显示“昌邑食官”，说明多数是从昌邑搬来的遗产。",
+      voice: "铭文分析显示，带有“昌邑食官”“昌邑九年”“昌邑十一年”等铭文的器物占相当比例，说明大批器物是从昌邑带来的旧物。海昏侯本人可能只是保留而非新增。"
     },
     {
       q: "汉宣帝知道这些器物的存在吗？",
-      a: "地方官员需定期上报诸侯情况。豫章郡太守的上报记录中确有提及海昏侯府用度“如故昌邑王时”。汉宣帝对此未作处理——可能认为这只是生活排场，无关政治。"
+      a: "👁️ 帝王心术。地方官员屡次上报，但宣帝未作处理，视为生活排场。",
+      voice: "地方官员需定期上报诸侯情况。豫章郡太守的上报记录中确有提及海昏侯府用度“如故昌邑王时”。汉宣帝对此未作处理——可能认为这只是生活排场，无关政治。"
     }
   ];
 
   const lvl4QAs = [
     {
       q: "炼丹耗费大吗？刘贺有这个财力吗？",
-      a: "炼丹需要源源不断购入朱砂、硫磺、雄黄、木炭，对于已被废黜、削减户口的刘贺而言，这是一笔极重的心力与财富负担，需要极其执着的求仙意志。"
+      a: "💰 耗费极巨。对于被废的刘贺而言是极大负担，足见其求仙意志。",
+      voice: "炼丹需要源源不断购入朱砂、硫磺、雄黄、木炭，对于已被废黜、削减户口的刘贺而言，这是一笔极重的心力与财富负担，需要极其执着的求仙意志。"
     },
     {
       q: "如果这不是炼丹和酿酒，难道只是日常做饭？",
-      a: "有可能。西汉时期人们极度重视孝道与蒸尝之礼。刘贺即便身处荒僻，作为海昏侯，他也要制作美味精致的宗庙祭祀蒸食，这也是当时日常生活极为核心的一部分。"
+      a: "🍲 祭祀蒸食。西汉重孝道，作为海昏侯，他需要制作精致的宗庙祭祀蒸食。",
+      voice: "有可能。西汉时期人们极度重视孝道与蒸尝之礼。刘贺即便身处荒僻，作为海昏侯，他也要制作美味精致的宗庙祭祀蒸食，这也是当时日常生活极为核心的一部分。"
     },
     {
       q: "史书里有对刘贺炼丹的相关记载吗？",
-      a: "《汉书》中无刘贺直接炼丹的明文，但记载他“多疾病”、“动作荒谬”。而海昏侯墓中出土了许多炼丹相关的器皿与矿物（朱砂等），这极力佐证了刘贺可能通过长生丹药或五石散来治病与寻求解脱。"
+      a: "📖 无明文记载。但《汉书》称其“多疾病”，出土朱砂佐证了他可能在寻求解脱。",
+      voice: "《汉书》中无刘贺直接炼丹的明文，但记载他“多疾病”、“动作荒谬”。而海昏侯墓中出土了许多炼丹相关的器皿与矿物，极力佐证了刘贺可能通过长生丹药或五石散来治病与寻求解脱。"
     }
   ];
 
@@ -808,28 +896,34 @@ export default function LevelScreen({
     }
 
     setTimeout(() => {
-      setLvl4CustomAnswers(prev => [...prev, { q: userQ, a: mockAns }]);
+      const shortAns = mockAns.split('。')[0] + '。';
+      setLvl4CustomAnswers(prev => [...prev, { q: userQ, a: "💬 " + shortAns }]);
       setLvl4AiTyping(false);
       playPulseSound(680);
+      playVoice(mockAns);
     }, 1100);
   };
 
   const lvl2QAs = [
     {
       q: "李夫人对刘贺有什么影响？",
-      a: "太常寺档案记载，李夫人以“倾国倾城”之貌得汉武帝宠爱，死后以皇后礼葬。她的兄长李广利曾试图立刘髆为太子，事败后投降匈奴。这段家族史充满权力斗争的暗流——刘贺从小生活在这样的环境中。"
+      a: "🩸 权力之血。其祖母李夫人一系曾卷入立储斗争，家族充满权力暗流。",
+      voice: "李夫人以“倾国倾城”之貌得汉武帝宠爱。她的兄长李广利曾试图立刘髆为太子。这段充满权力斗争的家族史，深深影响了刘贺的早年生活。"
     },
     {
       q: "霍光为什么选择刘贺当皇帝？",
-      a: "尚书台档案分析：汉昭帝无嗣而崩，武帝六子中仅剩广陵王刘胥。霍光不愿立年长有主见的刘胥，选择了年仅19岁、在封地长大、朝中无根基的昌邑王刘贺。选他，恰恰因为他“好控制”。"
+      a: "傀儡候选。19岁、在封地长大、朝中无根基，容易被权臣控制。",
+      voice: "汉昭帝崩后，霍光不愿立年长有主见的刘胥，选择了年仅19岁、朝中无根基的昌邑王刘贺。选他，恰恰因为他好控制。"
     },
     {
       q: "刘贺被废的真实原因是什么？",
-      a: "宗正府废帝诏书列举了1127条罪状，但现代史学家认为许多是夸大之词。核心原因可能是：刘贺即位后迅速提拔自己的昌邑旧臣，触动了霍光集团的权力根基。27天内的权力之争才是本质。"
+      a: "⚔️ 权力洗牌。即位后迅速提拔昌邑旧臣，触动了霍光集团的核心利益。",
+      voice: "诏书虽列举1127条罪状，但核心原因是刘贺即位后迅速提拔自己的昌邑旧臣，触动了霍光集团的权力根基。27天内的权力之争才是本质。"
     },
     {
       q: "汉宣帝为什么又封刘贺为海昏侯？",
-      a: "元康三年（前63年），汉宣帝已铲除霍氏势力，重新审视刘贺案后，认为刘贺“不足忌”——构不成威胁。封侯既是安抚，也是监控。诏书中“不宜得奉宗庙朝聘之礼”的条款，是有意削弱他的政治地位。"
+      a: "🛡️ 安抚与监控并重。认为刘贺不足为惧，借此彰显皇恩。",
+      voice: "汉宣帝铲除霍氏势力后，认为刘贺不足忌。封侯既是安抚，也是监控。诏书中不宜奉宗庙之礼的条款，是有意削弱他的政治地位。"
     }
   ];
 
@@ -844,19 +938,23 @@ export default function LevelScreen({
   const lvl1QAs = [
     {
       q: "这方玉印是什么时候制作的？",
-      a: "少府器物登记札记显示：该印制作于刘贺承袭昌邑王时期，采用珍贵蓝田和田美玉雕琢。其“螭纽”规格极大，绝非列侯标准，这可能表明他在奉诏即宣天子的短短27天间，曾诏令赶制此印章以宣威主权。"
+      a: "👑 制作于昌邑王时期。采用诸侯王级的“螭纽”，严重逾越列侯规制。",
+      voice: "该印制作于刘贺承袭昌邑王时期。其“螭纽”规格极大，绝非列侯标准，表明他在奉诏即宣天子的短短27天间，曾诏令赶制此印章以宣威主权。"
     },
     {
       q: "被废黜后为什么他能保留这方玉印？",
-      a: "大汉廷尉及宗正府档案明表：天子废黜之后允许名义上留置贴身器物、组玉佩。然而此螭纽玉印明显规格逾度。长安对此心知肚明、心怀惮忌而并未收回，体现了汉宣帝对他的柔性监视与微妙怀柔。"
+      a: "👁️ 汉宣帝的柔性监视。明知僭越却不收回，是对他的怀柔与暗中提防。",
+      voice: "天子废黜之后允许名义上留置贴身器物。然而此螭纽玉印明显规格逾度。长安对此心知肚明而并未收回，体现了汉宣帝对他的柔性监视与微妙怀柔。"
     },
     {
       q: "“大刘记印”和这方玉印有何内在关联？",
-      a: "“大刘记印”是以典型汉代官制私印风格制作的，上方圆雕龟纽正是刘贺列侯品阶的标准标志；而螭纽玉印则傲首苍林。一方张扬（螭纽白玉），一方沉寂（大刘龟纽），说明刘贺生前性格多面而极度矛盾。"
+      a: "⚖️ 极度矛盾的双面性格。一方是张扬的螭纽白玉，一方是本分的龟纽私印。",
+      voice: "“大刘记印”是以典型汉代官制制作的龟纽私印，是列侯标准标志；而螭纽玉印则极为张扬。两方印章说明刘贺生前性格多面而极度矛盾。"
     },
     {
       q: "海昏侯的列侯身份是否名副其实？",
-      a: "元康三年，汉宣帝下诏封刘贺为海昏侯并加食邑四千户。然而宗正诏令核心声明：‘刘贺不宜得奉宗庙朝聘之礼’。也就是说，他仅保留了列侯的生活资源待遇，却被彻底剥夺了参政及拜祖的政治灵魂。"
+      a: "🚫 只有待遇，没有政治权力。被剥夺了“奉宗庙朝聘之礼”。",
+      voice: "宗正诏令核心声明：刘贺不宜得奉宗庙朝聘之礼。也就是说，他仅保留了列侯的生活资源待遇，却被彻底剥夺了参政及拜祖的政治权利。"
     }
   ];
 
@@ -901,9 +999,9 @@ export default function LevelScreen({
         setTimeout(() => {
           setLvl1Scanning(false);
           if (target === 'seal1') {
-            setLvl1Scanned1(true);
+            setLvl1Scanned1(true); playVoice('扫描成功，证据已收录。');
           } else {
-            setLvl1Scanned2(true);
+            setLvl1Scanned2(true); playVoice('扫描成功，证据已收录。');
           }
         }, 400);
       } else {
@@ -931,9 +1029,11 @@ export default function LevelScreen({
     }
 
     setTimeout(() => {
-      setLvl1CustomAnswers(prev => [...prev, { q: userQ, a: mockAns }]);
+      const shortAns = mockAns.split('。')[0] + '。';
+      setLvl1CustomAnswers(prev => [...prev, { q: userQ, a: "💬 " + shortAns }]);
       setLvl1AiTyping(false);
       playPulseSound(680);
+      playVoice(mockAns);
     }, 1100);
   };
 
@@ -953,11 +1053,11 @@ export default function LevelScreen({
         setTimeout(() => {
           setLvl2Scanning(false);
           if (target === 'zhong') {
-            setLvl2Scanned1(true);
+            setLvl2Scanned1(true); playVoice('扫描成功，证据已收录。');
           } else if (target === 'ding') {
-            setLvl2Scanned2(true);
+            setLvl2Scanned2(true); playVoice('扫描成功，证据已收录。');
           } else if (target === 'yan') {
-            setLvl2Scanned3(true);
+            setLvl2Scanned3(true); playVoice('扫描成功，证据已收录。');
           }
         }, 400);
       } else {
@@ -984,9 +1084,11 @@ export default function LevelScreen({
     }
 
     setTimeout(() => {
-      setLvl2CustomAnswers(prev => [...prev, { q: userQ, a: mockAns }]);
+      const shortAns = mockAns.split('。')[0] + '。';
+      setLvl2CustomAnswers(prev => [...prev, { q: userQ, a: "💬 " + shortAns }]);
       setLvl2AiTyping(false);
       playPulseSound(680);
+      playVoice(mockAns);
     }, 1100);
   };
 
@@ -1004,7 +1106,7 @@ export default function LevelScreen({
         playPulseSound(880);
         setTimeout(() => {
           setLvl3Scanning(false);
-          setLvl3Scanned1(true);
+          setLvl3Scanned1(true); playVoice('扫描成功，证据已收录。');
         }, 400);
       } else {
         setLvl3ScanProgress(cur);
@@ -1027,7 +1129,7 @@ export default function LevelScreen({
         playPulseSound(880);
         setTimeout(() => {
           setLvl4Scanning(false);
-          setLvl4Scanned(true);
+          setLvl4Scanned(true); playVoice('扫描成功，证据已收录。');
         }, 400);
       } else {
         setLvl4ScanProgress(cur);
@@ -1050,7 +1152,7 @@ export default function LevelScreen({
         playPulseSound(880);
         setTimeout(() => {
           setLvl5Scanning(false);
-          setLvl5Scanned(true);
+          setLvl5Scanned(true); playVoice('扫描成功，证据已收录。');
           setLvl5Step(3); // Auto-advancing immediately to Step 3 of Level 5
         }, 400);
       } else {
@@ -1080,9 +1182,11 @@ export default function LevelScreen({
     }
 
     setTimeout(() => {
-      setLvl5CustomAnswers(prev => [...prev, { q: userQ, a: mockAns }]);
+      const shortAns = mockAns.split('。')[0] + '。';
+      setLvl5CustomAnswers(prev => [...prev, { q: userQ, a: "💬 " + shortAns }]);
       setLvl5AiTyping(false);
       playPulseSound(680);
+      playVoice(mockAns);
     }, 1100);
   };
 
@@ -1100,7 +1204,7 @@ export default function LevelScreen({
         playPulseSound(880);
         setTimeout(() => {
           setLvl6Scanning(false);
-          setLvl6Scanned(true);
+          setLvl6Scanned(true); playVoice('扫描成功，证据已收录。');
         }, 400);
       } else {
         setLvl6ScanProgress(cur);
@@ -1129,9 +1233,11 @@ export default function LevelScreen({
     }
 
     setTimeout(() => {
-      setLvl6CustomAnswers(prev => [...prev, { q: userQ, a: mockAns }]);
+      const shortAns = mockAns.split('。')[0] + '。';
+      setLvl6CustomAnswers(prev => [...prev, { q: userQ, a: "💬 " + shortAns }]);
       setLvl6AiTyping(false);
       playPulseSound(680);
+      playVoice(mockAns);
     }, 1100);
   };
 
@@ -1149,7 +1255,7 @@ export default function LevelScreen({
         playPulseSound(880);
         setTimeout(() => {
           setLvl7Scanning(false);
-          setLvl7Scanned(true);
+          setLvl7Scanned(true); playVoice('扫描成功，证据已收录。');
         }, 400);
       } else {
         setLvl7ScanProgress(cur);
@@ -1178,9 +1284,11 @@ export default function LevelScreen({
     }
 
     setTimeout(() => {
-      setLvl7CustomAnswers(prev => [...prev, { q: userQ, a: mockAns }]);
+      const shortAns = mockAns.split('。')[0] + '。';
+      setLvl7CustomAnswers(prev => [...prev, { q: userQ, a: "💬 " + shortAns }]);
       setLvl7AiTyping(false);
       playPulseSound(680);
+      playVoice(mockAns);
     }, 1100);
   };
 
@@ -1204,9 +1312,11 @@ export default function LevelScreen({
     }
 
     setTimeout(() => {
-      setLvl3CustomAnswers(prev => [...prev, { q: userQ, a: mockAns }]);
+      const shortAns = mockAns.split('。')[0] + '。';
+      setLvl3CustomAnswers(prev => [...prev, { q: userQ, a: "💬 " + shortAns }]);
       setLvl3AiTyping(false);
       playPulseSound(680);
+      playVoice(mockAns);
     }, 1100);
   };
 
@@ -1264,7 +1374,7 @@ export default function LevelScreen({
               <div className="px-4 py-3 bg-[#c9a96e]/5 border border-[#c9a96e]/20 rounded-xl space-y-2 relative">
                 <span className="text-[10px] text-amber-400/80 font-bold font-mono tracking-widest block uppercase">【时空大密使 · AI语音引导】</span>
                 <p className="text-sm text-[#ebd7b5] leading-relaxed font-serif">
-                  “大汉列侯的随身私章，竟是大违汉制律例的‘玉质螭钮’，这意味着他生前有着远胜列侯的无上身份。让我们从主棺椁内，先寻找他最为核心的随身信物——刘贺螭纽玉印。去相对应的展区扫描对核。”
+                  “🔍 重点提示：大汉列侯的随身私章，竟是大违汉制律例的‘玉质螭钮’，这意味着他生前有着远胜列侯的无上身份。”
                 </p>
                 <div id="voice-control-l1" className="mt-3 flex items-center justify-between bg-amber-500/5 px-3 py-1.5 border border-amber-500/10 rounded-lg">
                   <div className="flex items-center gap-2">
@@ -1620,7 +1730,7 @@ export default function LevelScreen({
               <div className="space-y-2">
                 <span className="text-[10px] text-amber-400/80 font-mono tracking-widest block uppercase font-bold">【历史宿命之诘问】</span>
                 <p className="text-lg font-serif text-white tracking-widest leading-relaxed py-2">
-                  “一方玉质螭纽，刘贺至死扣在遗骨腰间。他是在怀念二十七日的至尊朝野，还是单纯仅作信守随心之物？他，究竟心怀反志吗？”
+                  “🔍 重点提示：一方玉质螭纽，刘贺至死扣在遗骨...”
                 </p>
                 <div className="p-3 bg-amber-500/5 text-[#ebd7b5]/80 border border-amber-500/10 rounded-lg text-xs">
                   历史在这里遮着重重迷意。时空管理者向你派发了<b>「三问特权」</b>——你可就各方不合常理的漏洞对管理者进行调查、提问，帮助你在后面挑出合理的线索证据印照。
@@ -1669,7 +1779,7 @@ export default function LevelScreen({
                     <div className="space-y-1 max-w-[85%]">
                       <span className="text-[9px] text-[#c9a96e]/80 uppercase tracking-widest font-mono font-bold block">【时空破壁局 · 档案监管史】</span>
                       <div className="bg-emerald-950/20 border border-emerald-900/30 text-[#e2f0e5] p-3 rounded-r-xl rounded-bl-xl text-[11.5px] leading-relaxed font-serif">
-                        “密使，这枚‘刘贺’偏印在规制上存在极大疑点。我已经把可以提对质的四大疑虑整备在案。请点击下方的选项提请破壁核准，或采用自定义追问来推敲其本心。”
+                        “🔍 重点提示：密使，这枚刘贺偏印在规制上存在...”
                       </div>
                     </div>
                   </div>
@@ -1765,6 +1875,7 @@ export default function LevelScreen({
                               onClick={() => {
                                 setLvl1QuestionsAsked(prev => [...prev, idx]);
                                 playPulseSound(500);
+                                if (item.voice) playVoice(item.voice);
                               }}
                               title={item.q}
                               className="text-left font-serif text-[11px] p-2 bg-black/40 border border-white/15 rounded-lg text-stone-200 hover:border-amber-500/50 hover:bg-[#201c16] hover:text-[#ebd7b5] cursor-pointer transition-all flex items-start gap-1.5 duration-250 font-medium font-sans w-full min-h-[44px]"
@@ -2030,7 +2141,7 @@ export default function LevelScreen({
               <div className="px-4 py-3 bg-[#c9a96e]/5 border border-[#c9a96e]/20 rounded-xl space-y-2 relative">
                 <span className="text-[10px] text-amber-400/80 font-bold font-mono tracking-widest block uppercase">【时空大密使 · AI语音引导】</span>
                 <p className="text-sm text-[#ebd7b5] leading-relaxed font-serif">
-                  “密使，海昏侯的背景需要好好调查一番。已知他在成为皇帝前，来自昌邑王国。在这个展区有三件青铜器，一眼就能看出它们来自昌邑国——因为它们身上刻着同一个标记。去找找看。”
+                  “🔍 重点提示：密使，海昏侯的背景需要好好调查一番。”
                 </p>
                 <div id="voice-control-l2" className="mt-3 flex items-center justify-between bg-amber-500/5 px-3 py-1.5 border border-amber-500/10 rounded-lg">
                   <div className="flex items-center gap-2">
@@ -2448,7 +2559,7 @@ export default function LevelScreen({
                     <div className="space-y-1 max-w-[85%]">
                       <span className="text-[9px] text-[#c9a96e]/80 uppercase tracking-widest font-mono font-bold block">【时空破壁局 · 档案监管史】</span>
                       <div className="bg-emerald-950/20 border border-emerald-900/30 text-[#e2f0e5] p-3 rounded-r-xl rounded-bl-xl text-[11.5px] leading-relaxed font-serif">
-                        “密使，有关昌邑王府与大汉世系，这些铭刻有‘昌邑食官’字眼的古铜重器下，埋藏着关于其荣光与败落的深层隐秘。请提出你感兴趣的核准命题，或作自定义追问。”
+                        “🔍 重点提示：密使，有关昌邑王府与大汉世系，...”
                       </div>
                     </div>
                   </div>
@@ -2544,6 +2655,7 @@ export default function LevelScreen({
                               onClick={() => {
                                 setLvl2QuestionsAsked(prev => [...prev, idx]);
                                 playPulseSound(500);
+                                if (item.voice) playVoice(item.voice);
                               }}
                               title={item.q}
                               className="text-left font-serif text-[11px] p-2 bg-black/40 border border-white/15 rounded-lg text-stone-200 hover:border-amber-500/50 hover:bg-[#201c16] hover:text-[#ebd7b5] cursor-pointer transition-all flex items-start gap-1.5 duration-250 font-medium font-sans w-full min-h-[44px]"
@@ -3349,7 +3461,7 @@ export default function LevelScreen({
                     <div className="space-y-1 max-w-[85%]">
                       <span className="text-[9px] text-[#c9a96e]/80 uppercase tracking-widest font-mono font-bold block">【时空破壁局 · 档案监管史】</span>
                       <div className="bg-emerald-950/20 border border-emerald-900/30 text-[#e2f0e5] p-3 rounded-r-xl rounded-bl-xl text-[11.5px] leading-relaxed font-serif">
-                        “密使，这尊青铜雁鱼釭灯中空的结构及大雁衔鱼造型不仅极具艺术意象，更能无烟吸油对流。我已经把关于此灯出土形制、奢华用品数量等核心疑义整备在案。请点击下方的选项提请破壁核准，或采用自定义追问来推敲其日常真意。”
+                        “🔍 重点提示：密使，这尊青铜雁鱼釭灯中空的结...”
                       </div>
                     </div>
                   </div>
@@ -3445,6 +3557,7 @@ export default function LevelScreen({
                               onClick={() => {
                                 setLvl3QuestionsAsked(prev => [...prev, idx]);
                                 playPulseSound(500);
+                                if (item.voice) playVoice(item.voice);
                               }}
                               className="text-left font-serif text-[11px] p-2 bg-black/40 border border-white/15 rounded-lg text-stone-200 hover:border-amber-500/50 hover:bg-[#201c16] hover:text-[#ebd7b5] cursor-pointer transition-all flex items-center gap-1.5 duration-250 font-medium font-sans"
                             >
@@ -4353,6 +4466,7 @@ export default function LevelScreen({
                               onClick={() => {
                                 setLvl4QuestionsAsked(prev => [...prev, idx]);
                                 playPulseSound(500);
+                                if (item.voice) playVoice(item.voice);
                               }}
                               className="text-left font-serif text-[11px] p-2 bg-black/40 border border-white/10 rounded-lg text-stone-200 hover:border-amber-400 hover:bg-[#201c16] hover:text-[#ebd7b5] cursor-pointer transition-all flex items-center gap-1.5 duration-250 font-sans"
                             >
@@ -5111,6 +5225,7 @@ export default function LevelScreen({
                               onClick={() => {
                                 setLvl5QuestionsAsked(prev => [...prev, idx]);
                                 playPulseSound(500);
+                                if (item.voice) playVoice(item.voice);
                               }}
                               className="text-left font-sans text-[11.5px] p-2 bg-black/40 border border-white/10 rounded-lg text-stone-200 hover:border-amber-400 hover:bg-[#201c16] hover:text-[#ebd7b5] cursor-pointer transition-all flex items-center gap-1.5 duration-250 font-sans"
                             >
@@ -6218,6 +6333,7 @@ export default function LevelScreen({
                         onClick={() => {
                           setLvl6QuestionsAsked([...lvl6QuestionsAsked, index]);
                           playPulseSound(620);
+                          if (qa.voice) playVoice(qa.voice);
                         }}
                         className={`p-2.5 text-left text-xs border rounded-lg transition-all flex gap-3 items-center cursor-pointer ${
                           isAsked
@@ -7470,6 +7586,7 @@ export default function LevelScreen({
                         onClick={() => {
                           setLvl7QuestionsAsked([...lvl7QuestionsAsked, index]);
                           playPulseSound(620);
+                          if (qa.voice) playVoice(qa.voice);
                         }}
                         className={`p-3 text-left border rounded-xl flex items-start gap-2 text-xs transition-transform hover:scale-[1.01] ${
                           isAsked

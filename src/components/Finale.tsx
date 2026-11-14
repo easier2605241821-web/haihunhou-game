@@ -15,6 +15,8 @@ interface FinaleProps {
   onRestartGame: () => void;
 }
 
+import { playVoiceGlobal } from '../utils/voice';
+
 export default function Finale({
   profile,
   keptShards,
@@ -27,6 +29,17 @@ export default function Finale({
   onFetchVerdict,
   onRestartGame
 }: FinaleProps) {
+  const playVoice = (text: string) => {
+    playVoiceGlobal(text, true);
+  };
+
+
+  useEffect(() => {
+    if (aiCustomVerdict) {
+      playVoice(aiCustomVerdict);
+    }
+  }, [aiCustomVerdict]);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isFinaleFlipped, setIsFinaleFlipped] = useState<boolean>(false);
 
@@ -44,6 +57,11 @@ export default function Finale({
     archType = '文博考据实证家';
     archDesc = '字里考，砖里勘。你不轻言他的善恶。你最信任的是失传1800余载重见天日的《齐论》竹简，是大玉璧刻上的籍田铭文，由最扎实、无法涂抹的地下印记去颠覆一切成见。';
   }
+
+  useEffect(() => {
+    // 初始进入终章播报
+    playVoice(`密使，九大证据链皆已集结。请在此处将密信拼图重组，呈上你对海昏废帝最后的定性折疏。根据您的行为，时空仪测定您属于${archType}。${archDesc}`);
+  }, []);
 
   // Draw 5-way canvas radar chart natively
   useEffect(() => {

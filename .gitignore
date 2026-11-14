@@ -6,3 +6,18 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local voice extraction and one-off editing artifacts
+/add_use_effect.py
+/audit_voice.py
+/update_intros.py
+/update_levelscreen_voices.py
+/update_prologue.py
+/extracted_voices.json
+/step4_voices.json
+/step5_voices.json
+/lvl*_step*.txt
+/temp_out.txt
+/deploy_package.zip
+/deploy_package.tar.gz
+/ai_tool_usage_answers.md.resolved

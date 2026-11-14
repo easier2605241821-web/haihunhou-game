@@ -46,17 +46,48 @@ export default function Prologue({ onStartGame }: PrologueProps) {
     try {
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'zh-CN';
-        utterance.rate = 0.95; // Steady, historical solemn speed
-        utterance.pitch = 0.9;  // deep tone
-        // Find suitable Chinese voice
+
+        // Android TTS engine often fails silently if text is too long or queued too fast.
+        // Solution: Chunk the text and play SEQUENTIALLY
+        const cleanedText = text.trim();
+        const chunks = cleanedText.match(/[^。！？；!?;\n]+[。！？；!?;\n]?/g) || [cleanedText];
+        const validChunks = chunks.map(c => c.trim()).filter(c => c.length > 0);
+
+        if (validChunks.length === 0) return;
+
         const voices = window.speechSynthesis.getVoices();
-        const zhVoice = voices.find(v => v.lang.includes('zh-CN') || v.lang.includes('zh'));
-        if (zhVoice) {
-          utterance.voice = zhVoice;
-        }
-        window.speechSynthesis.speak(utterance);
+        const zhVoice = voices.find(v => v.lang === 'zh-CN' || v.lang.includes('zh'));
+
+        let currentChunkIndex = 0;
+
+        const playNextChunk = () => {
+          if (currentChunkIndex >= validChunks.length) return;
+
+          const chunk = validChunks[currentChunkIndex];
+          const utterance = new SpeechSynthesisUtterance(chunk);
+          utterance.lang = 'zh-CN';
+          utterance.rate = 0.95;
+          utterance.pitch = 0.9;
+
+          if (zhVoice) {
+            utterance.voice = zhVoice;
+          }
+
+          utterance.onend = () => {
+            currentChunkIndex++;
+            playNextChunk();
+          };
+
+          utterance.onerror = () => {
+            currentChunkIndex++;
+            playNextChunk();
+          };
+
+          (window as any).__utterancePrologue = utterance; // GC protection
+          window.speechSynthesis.speak(utterance);
+        };
+
+        playNextChunk();
       }
     } catch (e) {
       console.warn("Speech synthesis error", e);
@@ -152,11 +183,21 @@ export default function Prologue({ onStartGame }: PrologueProps) {
 
   // Synchronized vocal guides automatically spoken as step/status transitions
   useEffect(() => {
-    if (step === 'selfie_mirror') {
+    if (step === 'welcome') {
+      playVoice('欢迎来到海昏侯博物馆。这里出土了上万件稀世珍宝，却也隐藏着千古谜团。作为时空管理局选中的人，你是否准备好连接跨越两千年的大汉波段？');
+    } else if (step === 'vortex') {
+      playVoice('公元前59年，巨星陨落。海昏侯刘贺，这位经历了王、帝、平民、侯四重身份大起大落的传奇人物，在绝望与不甘中写下了最后的密信。这封信伴随着他丰富的随葬品，沉睡地下两千年。今天，时空管理局侦测到了异常的信号波动……');
+    } else if (step === 'identity_confirm') {
+      playVoice('身份核实完毕。正在为您生成大汉专属通行密钥，请稍候。');
+    } else if (step === 'rule_tutorial') {
+      playVoice('密使，请牢记时空行动法则：第一，保持敏锐观察，在文物中发现蛛丝马迹；第二，大胆质疑现有结论，寻找隐秘的暗门；第三，收集所有思维碎片，拼凑历史本来面貌。准备好设备，你即将进入海昏侯主棺内室。');
+    } else if (step === 'role_intro') {
+      playVoice('奉天承运，皇帝诏曰：海昏侯刘贺，近期广积钱财、居心叵测。特遣密使潜入海昏，搜罗其谋逆实证，速报天听！密使，正式执行任务前，需建立时空连接，拍一张自拍，系统将为您生成大汉专属密使画像。');
+    } else if (step === 'selfie_mirror') {
       if (styleStatus === 'completed') {
         playVoice("很好。从现在起，这幅画像就是你的身份凭证。在这个时空里，你是一位从长安来的密使——你的画像已经记录在时空档案中。任务结束后，别忘了把这张画像带走——毕竟，能穿越到西汉还留下照片的人可不多。");
       } else if (styleStatus === 'idle') {
-        playVoice("密使，在正式执行任务之前，还有一件事需要你完成。你的面容需要与这个时代建立连接——时空管理局的系统可以通过一张自拍，将你的形象投射为西汉时期的密使画像。这张画像将成为你在整个任务中的身份标识，也是一份独一无二的穿越纪念。");
+        playVoice("下方提醒：自拍照用于生成玩家与博物馆合照的AI形象。密使，在正式执行任务之前，还有一件事需要你完成。你的面容需要与这个时代建立连接——时空管理局的系统可以通过一张自拍，将你的形象投射为西汉时期的密使画像。");
       }
     }
   }, [step, styleStatus, isPlayingVoice]);
@@ -1544,8 +1585,10 @@ const generateMockSelfie = (fallbackSrc?: string) => {
             <h3 className="text-xs sm:text-sm font-bold text-red-500 font-serif tracking-[0.2em] uppercase animate-pulse">
               二、 时空异变 · 历史重组中
             </h3>
-            <p className="text-[10px] sm:text-xs text-[#ebd7b5] leading-relaxed font-sans text-justify">
-              两千年后，你作为普通游客在海昏侯国遗址博物馆观展。踏入展馆的那一刻你突然遭遇了一场罕见的“时空乱流”。一阵强烈的眩晕过后，馆内的电子灯光幻化为汉代冰冷的漆木篝火——你，竟然被乱流卷入了两千年前的时空。
+            <p className="text-[10px] sm:text-[11px] text-[#ebd7b5] leading-relaxed font-sans text-left space-y-2 bg-black/40 p-3 rounded-lg border border-[#ebd7b5]/10">
+              <span className="flex gap-2 items-start"><span className="text-red-500">⚠️</span><span><strong>时空异变：</strong>遭遇强时空乱流</span></span>
+              <span className="flex gap-2 items-start"><span className="text-amber-500">⏱️</span><span><strong>坐标重组：</strong>西汉元康三年</span></span>
+              <span className="flex gap-2 items-start"><span className="text-emerald-500">📍</span><span><strong>当前定位：</strong>豫章郡 · 海昏侯国</span></span>
             </p>
             <div className="text-xs sm:text-sm font-mono text-[#c9a96e] font-extrabold animate-pulse pt-1">
               时空缝隙合并中：{typeof turbulenceTimer === 'number' ? turbulenceTimer.toFixed(1) : turbulenceTimer} 秒
@@ -1604,13 +1647,14 @@ const generateMockSelfie = (fallbackSrc?: string) => {
             大汉密使令牌
           </h3>
           
-          <p className="text-[12px] sm:text-[13px] text-[#ebd7b5] leading-relaxed mb-6 font-serif">
-            "由于时空乱流的介入，你在这个时空中被识别为一名从长安秘密派遣而来的<span className="text-red-400 font-bold mx-1 text-sm">密使</span>。这个身份，是你在这里唯一的保护。记住：不要暴露身份，不要与任何人发生冲突。你只需要观察、收集证据，然后回来告诉我真相。"
-          </p>
+          <div className="text-[12px] sm:text-[13px] text-[#ebd7b5] leading-relaxed mb-6 font-serif text-left w-full space-y-3 bg-[#1a1510] p-4 rounded border border-[#c9a96e]/20">
+             <div className="flex items-center gap-2"><span className="text-lg">🛡️</span><span><strong>你的身份：</strong>从长安秘密派遣的<span className="text-red-400 font-bold ml-1">密使</span></span></div>
+             <div className="flex items-center gap-2"><span className="text-lg">👁️</span><span><strong>行动准则：</strong>暗中观察，切勿暴露</span></div>
+             <div className="flex items-center gap-2"><span className="text-lg">🎯</span><span><strong>核心任务：</strong>搜集证据，带回真相</span></div>
+          </div>
           
           <button
             onClick={() => {
-               playVoice("奉天承运，皇帝诏曰：海昏侯刘贺，昔为皇嗣，因行悖礼而废黜...");
                setStep('role_intro');
             }}
             className="px-6 py-2.5 bg-gradient-to-r from-[#c9a96e] to-[#6b5b3a] hover:from-[#e8d5a3] text-black font-extrabold tracking-widest text-[11px] rounded-full transition-all shadow-lg hover:scale-105"
@@ -1646,10 +1690,11 @@ const generateMockSelfie = (fallbackSrc?: string) => {
                   </h4>
                 </div>
 
-                <div className="text-left text-[12px] sm:text-[13px] leading-7 text-[#ebd7b5] font-serif tracking-wide pl-2 border-t border-b border-[#c9a96e]/20 py-4 my-2 relative bg-black/20">
-                  <p className="indent-6 text-justify">
-                    「奉天承运，皇帝诏曰：海昏侯刘贺，昔为皇嗣，因行悖礼而废黜，今封于豫章海昏，本乃皇恩浩荡。然近有密报，言刘贺于封地广积钱财、私藏礼器、蓄养宾客，居心叵测。特遣密使一名，潜入海昏，暗中察访其一举一动，搜罗其谋逆之实证，收集线索，缮写密信，速速呈报天听。钦此。」
-                  </p>
+                <div className="text-left text-[12px] sm:text-[13px] leading-relaxed text-[#ebd7b5] font-serif tracking-wide pl-3 border-l-2 border-[#c9a96e]/40 py-2 my-2 relative bg-black/20 space-y-2">
+                   <div className="flex gap-2"><span>👤</span><span><strong>被告：</strong>海昏侯 刘贺</span></div>
+                   <div className="flex gap-2"><span>📜</span><span><strong>前情：</strong>昔为皇嗣，行悖礼而废黜</span></div>
+                   <div className="flex gap-2"><span>⚠️</span><span><strong>罪疑：</strong>广积钱财、私藏礼器、蓄养宾客</span></div>
+                   <div className="flex gap-2"><span>🎯</span><span><strong>皇命：</strong>暗中察访，搜罗实证，速报天听！</span></div>
                 </div>
 
                 <div className="text-center text-[10px] text-[#e8d5a3]/50 tracking-widest font-sans mt-2">
@@ -1668,9 +1713,14 @@ const generateMockSelfie = (fallbackSrc?: string) => {
                    <div className="mb-2 border-b border-[#c9a96e]/20 pb-1.5">
                       <span className="font-bold text-[13px] tracking-wider text-[#c9a96e]">时空管理者（AI系统）</span>
                    </div>
-                   <p className="text-[13px] text-[#ebd7b5]/90 font-sans leading-relaxed text-justify mt-2">
-                      "密使，在正式执行任务之前，还有一件事需要你完成。你的面容需要与这个时代建立连接——时空管理局的系统可以通过一张自拍，将你的形象投射为西汉时期的密使画像。这张画像将成为你在整个任务中的身份标识，也是一份独一无二的穿越纪念。"
-                   </p>
+                   <div className="text-[12px] text-[#ebd7b5]/90 font-sans leading-relaxed text-justify mt-2 space-y-2">
+                      <p>密使，正式执行任务前，需<strong className="text-amber-400">建立时空连接</strong>。</p>
+                      <div className="bg-black/30 p-2 rounded border border-[#c9a96e]/10">
+                        <div className="flex gap-1.5 items-center"><span>📷</span><span>拍一张自拍</span></div>
+                        <div className="flex gap-1.5 items-center"><span>✨</span><span>系统将为您生成大汉专属密使画像</span></div>
+                        <div className="flex gap-1.5 items-center"><span>🪪</span><span>作为本次穿越的唯一通行证和纪念照</span></div>
+                      </div>
+                   </div>
                 </div>
              </div>
 
@@ -1697,12 +1747,9 @@ const generateMockSelfie = (fallbackSrc?: string) => {
           
           <div className="relative z-10 w-full max-w-[360px] sm:max-w-[420px] flex flex-col items-center pt-6 pb-12 px-3 h-full overflow-y-auto custom-scrollbar">
             {/* Top Warning text */}
-            <div className="bg-[#1b1712]/85 border border-[#c9a96e]/30 rounded-xl p-3 text-left relative overflow-hidden mb-6 w-full shadow-lg backdrop-blur-sm">
-              <div className="absolute right-[-10px] bottom-[-15px] text-[#c9a96e]/10 text-5xl font-serif font-bold select-none pointer-events-none tracking-widest whitespace-nowrap">
-                时空监度
-              </div>
-              <p className="text-[10px] sm:text-[11px] text-[#ebd7b5]/90 leading-relaxed relative z-10 font-sans">
-                <span className="text-amber-500 mr-1 text-[11px]">💡</span>
+            <div className="w-full bg-[#1b1712]/85 border border-[#c9a96e]/40 rounded-2xl p-4 mt-6 mb-8 shadow-[0_4px_15px_rgba(0,0,0,0.6)] flex items-center pr-16 relative">
+              <p className="text-[12px] text-[#ebd7b5] leading-relaxed font-sans break-words whitespace-pre-wrap w-full m-0 tracking-wide">
+                <span className="text-amber-500 mr-2 text-[14px]">💡</span>
                 下方提醒：自拍照用于生成玩家与博物馆合照的AI形象。玩家在集齐9个拼图后可以获得完整的AI数码合拍，亦可选择线下精工制作实体照片留念。
               </p>
             </div>
@@ -1758,13 +1805,6 @@ const generateMockSelfie = (fallbackSrc?: string) => {
             <div className="flex flex-col w-full items-center justify-center gap-3 mb-8 px-2">
               {!isCapturing && styleStatus === 'idle' && !styledSelfie && (
                  <div className="flex w-full gap-2">
-                   <button
-                     onClick={startCamera}
-                     className="flex-1 py-3 bg-gradient-to-r from-[#ebd7b5] to-[#c9a96e] text-black font-extrabold text-[12px] sm:text-[13px] rounded-full shadow-[0_0_15px_rgba(201,169,110,0.5)] transition-all hover:scale-105 whitespace-nowrap flex items-center justify-center gap-1.5"
-                   >
-                     <span className="text-sm">📷</span> 开启摄像头拍摄
-                   </button>
-                   
                    <input 
                      type="file"
                      ref={fileInputRef}
@@ -1774,9 +1814,9 @@ const generateMockSelfie = (fallbackSrc?: string) => {
                    />
                    <button
                      onClick={() => fileInputRef.current?.click()}
-                     className="flex-1 py-3 bg-[#1b1712] border border-[#c9a96e]/30 text-[#ebd7b5] font-bold text-[12px] sm:text-[13px] rounded-full transition-all flex justify-center items-center gap-1.5 hover:bg-[#2a241c] whitespace-nowrap shadow-lg"
+                     className="w-full py-3 bg-gradient-to-r from-[#ebd7b5] to-[#c9a96e] text-black font-extrabold text-[12px] sm:text-[13px] rounded-full shadow-[0_0_15px_rgba(201,169,110,0.5)] transition-all hover:scale-105 flex items-center justify-center gap-1.5"
                    >
-                     <span className="text-amber-400 text-sm">📁</span> 从相册上传
+                     <span className="text-sm">📷</span> 上传图片
                    </button>
                  </div>
               )}
@@ -1929,7 +1969,7 @@ const generateMockSelfie = (fallbackSrc?: string) => {
 
           <div className="mt-3.5 text-center space-y-2.5">
             <p className="text-[9px] sm:text-[10px] text-amber-500 max-w-xs sm:max-w-md mx-auto leading-normal font-sans italic">
-              <span className="inline-flex items-center gap-1"><img src="/time_manager.png" className="w-4 h-4 rounded-full" alt="AI" />时空管理者：</span>‘密使，密证既就，九关国宝拼图封尘合聚，此密折即可起疏。大汉宣帝与两千年岁月正静静注视着你。’
+              <span className="inline-flex items-center gap-1"><img src="/time_manager.png" className="w-4 h-4 rounded-full" alt="AI" />时空管理者：</span>‘🔍 重点提示：九关国宝拼图将在此封尘合聚，大汉宣帝正静静注视着你。’
             </p>
             
             <button

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Shard, GameState, GameProfile } from './types';
 import { LEVELS } from './data/levels';
 import Prologue from './components/Prologue';
@@ -16,6 +16,29 @@ const INITIAL_PROFILE: GameProfile = {
 };
 
 export default function App() {
+  // Global Audio Unlocker for Mobile (iOS & Android Autoplay Policy)
+  useEffect(() => {
+    const unlockAudio = () => {
+      if ('speechSynthesis' in window) {
+        const utterance = new SpeechSynthesisUtterance('');
+        const voices = window.speechSynthesis.getVoices();
+        const zhVoice = voices.find(v => v.lang === 'zh-CN' || v.lang.includes('zh'));
+        if (zhVoice) utterance.voice = zhVoice;
+        window.speechSynthesis.speak(utterance);
+
+        document.removeEventListener('click', unlockAudio);
+        document.removeEventListener('touchstart', unlockAudio);
+      }
+    };
+    document.addEventListener('click', unlockAudio);
+    document.addEventListener('touchstart', unlockAudio);
+
+    return () => {
+      document.removeEventListener('click', unlockAudio);
+      document.removeEventListener('touchstart', unlockAudio);
+    };
+  }, []);
+
   const [gameState, setGameState] = useState<GameState>({
     currentLevel: -1, // -1 means Prologue Screen
     phase: 'prologue',
@@ -238,6 +261,17 @@ export default function App() {
     }
   };
 
+  const playVoice = (text: string) => {
+    import('./utils/voice').then(({ playVoiceGlobal }) => {
+      playVoiceGlobal(text, true);
+    });
+  };
+
+  React.useEffect(() => {
+    if (activeTransitionIndex !== null) {
+      playVoice('密使，你已勘验完物证《》并锁定对应的证据链。');
+    }
+  }, [activeTransitionIndex]);
   const handleRestartGame = () => {
     setGameState({
       currentLevel: -1,
@@ -411,7 +445,7 @@ export default function App() {
             </div>
 
             <p className="text-xs text-[#ebd7b5]/85 leading-relaxed text-left bg-black/40 p-4 border border-[#c9a96e]/15 rounded-lg font-sans">
-              <span className="inline-flex items-center gap-1"><img src="/time_manager.png" alt="AI" className="w-4 h-4 rounded-full" />时空管理者：</span>‘密使，你已勘验完物证《{LEVELS[activeTransitionIndex].artifact}》并锁定对应的证据链。{LEVELS[activeTransitionIndex].nextHint}’
+              <span className="inline-flex items-center gap-1"><img src="/time_manager.png" alt="AI" className="w-4 h-4 rounded-full" />时空管理者：</span>‘🔍 重点提示：已锁定《{LEVELS[activeTransitionIndex].artifact}》证据链。请准备前往下一关。’
             </p>
 
             {/* Complete levels offers choices to either move directly or enter the dashboard */}
